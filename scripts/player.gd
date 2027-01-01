@@ -25,7 +25,7 @@ const JUMP_BUFFER := 0.12
 const MOUSE_SENS := 0.0028
 const PITCH_MIN := -1.10
 const PITCH_MAX := 0.32
-const FALL_LIMIT := -7.0
+const FALL_LIMIT := -7.8
 const MODEL_PATH := "res://assets/models/pig_unicorn.glb"
 
 var stamina := STAMINA_MAX
@@ -73,6 +73,7 @@ func _ready() -> void:
 	add_child(col)
 
 	_build_model()
+	_build_hero_light()
 	_build_camera()
 	_build_trail()
 	_build_sfx()
@@ -108,15 +109,34 @@ func _build_model() -> void:
 		model.add_child(_wing_r)
 
 
+func _build_hero_light() -> void:
+	# Мягкий тёплый свет вокруг героини (без бликов): она остаётся светлым пятном
+	# в тёмном лесу и не блестит при вращении камеры.
+	var fill := OmniLight3D.new()
+	fill.name = "HeroFill"
+	fill.position = Vector3(0.0, 1.9, 0.9)
+	fill.light_color = Color(1.0, 0.88, 0.80)
+	fill.light_energy = 0.75
+	fill.omni_range = 6.0
+	fill.omni_attenuation = 1.2
+	fill.light_specular = 0.0
+	fill.shadow_enabled = false
+	add_child(fill)
+
+
 func _tune_model_materials(root: Node) -> void:
-	# Подгонка материалов Blender-модели под рендерер Compatibility:
-	# бархатный пушок без «блестящей крошки» и матовые чёрные глазки.
+	# Полностью матовые «плюшевые» материалы: убираем блики и любую зависимость
+	# яркости от ракурса камеры, чтобы героиня не блестела при поворотах камеры.
 	var done := {}
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var m: MeshInstance3D = mi
 		if m.mesh == null:
 			continue
-		var is_fur := String(m.name).begins_with("Fur") or String(m.name).begins_with("Mane") or String(m.name).begins_with("Tail")
+		if String(m.name) == "Fur" or String(m.name).ends_with("_Fur"):
+			# Тонкие ворсинки шерсти в игре мерцают «бисером» на поворотах камеры —
+			# скрываем их: гладкая матовая шёрстка, как в видео.
+			m.visible = false
+			continue
 		for s in m.mesh.get_surface_count():
 			var mat := m.get_active_material(s)
 			if not (mat is StandardMaterial3D):
@@ -126,14 +146,18 @@ func _tune_model_materials(root: Node) -> void:
 			if done.has(key):
 				continue
 			done[key] = true
+			b.metallic = 0.0
+			b.metallic_specular = 0.0
+			b.roughness = 1.0
+			b.rim_enabled = false
+			b.clearcoat_enabled = false
+			# Карты нормалей «ворс»/«пупырышки» на солнце дают белую «бисерную»
+			# рябь, которая переливается при повороте камеры — отключаем их.
+			b.normal_enabled = false
 			if key == "Hair":
-				b.roughness = 0.95
-				b.metallic_specular = 0.06
-				b.albedo_color = Color(0.80, 0.74, 0.87)
+				b.albedo_color = Color(0.88, 0.82, 0.95)
 			elif key == "Eye":
-				b.roughness = 1.0
-				b.metallic_specular = 0.0
-
+				b.albedo_color = Color(0.006, 0.006, 0.008)
 
 
 func _build_camera() -> void:
